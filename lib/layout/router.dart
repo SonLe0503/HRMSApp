@@ -14,6 +14,7 @@ import '../app/pages/requests/my_resignation_page.dart';
 import '../app/pages/tasks/manage_task_page.dart';
 import '../app/pages/not_found_page.dart';
 import '../services/auth/auth_service.dart';
+import '../services/auth/auth_user.dart';
 
 abstract final class AppRoutes {
   static const login = '/login';
@@ -96,13 +97,58 @@ final appRouter = GoRouter(
   ],
 );
 
-class MobileShell extends StatelessWidget {
+class MobileShell extends StatefulWidget {
   const MobileShell({super.key, required this.child});
 
   final Widget child;
 
   @override
+  State<MobileShell> createState() => _MobileShellState();
+}
+
+enum _ActiveSheet { request, payroll }
+
+class _MobileShellState extends State<MobileShell> {
+  final _authService = AuthService();
+  AuthUser? _user;
+  _ActiveSheet? _activeSheet;
+  Future<void>? _activeSheetFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUser();
+  }
+
+  Future<void> _loadUser() async {
+    final user = await _authService.currentUser();
+    if (!mounted) return;
+    setState(() => _user = user);
+  }
+
+  bool _isHRRole(String? role) {
+    final r = role?.toUpperCase();
+    return r == 'HR' || r == 'MANAGE';
+  }
+
+  static const _hrAllowedRoutes = {
+    AppRoutes.myAttendance,
+    AppRoutes.manageFaceRegistration,
+    AppRoutes.myProfile,
+  };
+
+  @override
   Widget build(BuildContext context) {
+    final user = _user;
+    final isHR = _isHRRole(user?.role);
+    final location = GoRouterState.of(context).uri.path;
+
+    if (isHR && !_hrAllowedRoutes.any((r) => location == r || location.startsWith('$r/'))) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.go(AppRoutes.myAttendance);
+      });
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -113,11 +159,16 @@ class MobileShell extends StatelessWidget {
           PopupMenuButton<String>(
             icon: CircleAvatar(
               backgroundColor: Theme.of(context).colorScheme.primary,
-              child: const Text(
-                'S',
-                style: TextStyle(
+              child: Text(
+                user == null
+                    ? 'U'
+                    : user.userName.isNotEmpty
+                        ? user.userName[0].toUpperCase()
+                        : 'U',
+                style: const TextStyle(
                   color: Colors.white,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
@@ -134,86 +185,116 @@ class MobileShell extends StatelessWidget {
                   context.go(AppRoutes.login);
               }
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'profile', child: Text('Hồ sơ của tôi')),
-              PopupMenuItem(
-                value: 'change-password',
-                child: Text('Đổi mật khẩu'),
-              ),
-              PopupMenuDivider(),
-              PopupMenuItem(value: 'logout', child: Text('Đăng xuất')),
+            itemBuilder: (context) => [
+              if (user?.employeeId != null)
+                const PopupMenuItem(value: 'profile', child: Text('Hồ sơ của tôi')),
+              const PopupMenuItem(value: 'change-password', child: Text('Đổi mật khẩu')),
+              const PopupMenuDivider(),
+              const PopupMenuItem(value: 'logout', child: Text('Đăng xuất')),
             ],
           ),
           const SizedBox(width: 8),
         ],
       ),
-      body: SafeArea(child: child),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex(context),
-        onDestinationSelected: (index) {
-          switch (index) {
-            case 0:
-              context.go(AppRoutes.myAttendance);
-            case 1:
-              _showRequestSheet(context);
-            case 2:
-              context.go(AppRoutes.manageTask);
-            case 3:
-              _showPayrollSheet(context);
-            case 4:
-              context.go(AppRoutes.myProfile);
-          }
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.schedule_outlined),
-            selectedIcon: Icon(Icons.schedule),
-            label: 'Chấm công',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.description_outlined),
-            selectedIcon: Icon(Icons.description),
-            label: 'Đơn từ',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups),
-            label: 'Công việc',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet),
-            label: 'Lương',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Tôi',
-          ),
-        ],
-      ),
+      body: SafeArea(child: widget.child),
+      bottomNavigationBar: isHR
+          ? _buildHRNavBar(context, location)
+          : _buildEmployeeNavBar(context, location),
     );
   }
 
-  int _selectedIndex(BuildContext context) {
-    final location = GoRouterState.of(context).uri.path;
+  // ── HR / MANAGE: 2 tabs ────────────────────────────────────────────────────
 
-    if (_requestRoutes.contains(location)) {
-      return 1;
-    }
+  Widget _buildHRNavBar(BuildContext context, String location) {
+    final selectedIndex =
+        location.startsWith(AppRoutes.manageFaceRegistration) ? 1 : 0;
+    return NavigationBar(
+      selectedIndex: selectedIndex,
+      onDestinationSelected: (index) {
+        switch (index) {
+          case 0:
+            context.go(AppRoutes.myAttendance);
+          case 1:
+            context.go(AppRoutes.manageFaceRegistration);
+        }
+      },
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.schedule_outlined),
+          selectedIcon: Icon(Icons.schedule),
+          label: 'Chấm công',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.camera_alt_outlined),
+          selectedIcon: Icon(Icons.camera_alt),
+          label: 'Khuôn mặt',
+        ),
+      ],
+    );
+  }
 
-    if (location.startsWith(AppRoutes.manageTask)) {
-      return 2;
-    }
+  // ── EMPLOYEE: 5 tabs ───────────────────────────────────────────────────────
 
-    if (_payrollRoutes.contains(location)) {
-      return 3;
-    }
+  Widget _buildEmployeeNavBar(BuildContext context, String location) {
+    return NavigationBar(
+      selectedIndex: _employeeSelectedIndex(location),
+      onDestinationSelected: (index) async {
+        final goRouter = GoRouter.of(context);
+        switch (index) {
+          case 0:
+            await _closeActiveSheet();
+            if (mounted) goRouter.go(AppRoutes.myAttendance);
+          case 1:
+            if (_activeSheet == _ActiveSheet.request) return;
+            await _closeActiveSheet();
+            if (mounted) _showRequestSheet();
+          case 2:
+            await _closeActiveSheet();
+            if (mounted) goRouter.go(AppRoutes.manageTask);
+          case 3:
+            if (_activeSheet == _ActiveSheet.payroll) return;
+            await _closeActiveSheet();
+            if (mounted) _showPayrollSheet();
+          case 4:
+            await _closeActiveSheet();
+            if (mounted) goRouter.go(AppRoutes.myProfile);
+        }
+      },
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.schedule_outlined),
+          selectedIcon: Icon(Icons.schedule),
+          label: 'Chấm công',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.description_outlined),
+          selectedIcon: Icon(Icons.description),
+          label: 'Đơn từ',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.groups_outlined),
+          selectedIcon: Icon(Icons.groups),
+          label: 'Công việc',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.account_balance_wallet_outlined),
+          selectedIcon: Icon(Icons.account_balance_wallet),
+          label: 'Lương',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.person_outline),
+          selectedIcon: Icon(Icons.person),
+          label: 'Tôi',
+        ),
+      ],
+    );
+  }
 
-    if (location.startsWith(AppRoutes.myProfile)) {
-      return 4;
-    }
-
+  int _employeeSelectedIndex(String location) {
+    if (_requestRoutes.contains(location)) return 1;
+    if (location.startsWith(AppRoutes.manageTask)) return 2;
+    if (_payrollRoutes.contains(location)) return 3;
+    if (location.startsWith(AppRoutes.myProfile)) return 4;
     return 0;
   }
 
@@ -229,13 +310,21 @@ class MobileShell extends StatelessWidget {
     AppRoutes.myEvaluationResults,
   };
 
-  void _showRequestSheet(BuildContext context) {
-    showModalBottomSheet<void>(
+  // Pop và await đúng future của sheet để đảm bảo animation đóng hoàn tất
+  Future<void> _closeActiveSheet() async {
+    if (_activeSheet == null || _activeSheetFuture == null) return;
+    Navigator.of(context).pop();
+    await _activeSheetFuture;
+  }
+
+  void _showRequestSheet() {
+    setState(() => _activeSheet = _ActiveSheet.request);
+    _activeSheetFuture = showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (context) => _MobileActionSheet(
+      builder: (_) => const _MobileActionSheet(
         title: 'Đơn từ',
-        items: const [
+        items: [
           _SheetRouteItem(
             icon: Icons.calendar_month_outlined,
             label: 'Nghỉ phép của tôi',
@@ -253,16 +342,24 @@ class MobileShell extends StatelessWidget {
           ),
         ],
       ),
-    );
+    )..whenComplete(() {
+        if (mounted) {
+          setState(() {
+            _activeSheet = null;
+            _activeSheetFuture = null;
+          });
+        }
+      });
   }
 
-  void _showPayrollSheet(BuildContext context) {
-    showModalBottomSheet<void>(
+  void _showPayrollSheet() {
+    setState(() => _activeSheet = _ActiveSheet.payroll);
+    _activeSheetFuture = showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (context) => _MobileActionSheet(
+      builder: (_) => const _MobileActionSheet(
         title: 'Lương & Đánh giá',
-        items: const [
+        items: [
           _SheetRouteItem(
             icon: Icons.account_balance_wallet_outlined,
             label: 'Phiếu lương của tôi',
@@ -280,7 +377,14 @@ class MobileShell extends StatelessWidget {
           ),
         ],
       ),
-    );
+    )..whenComplete(() {
+        if (mounted) {
+          setState(() {
+            _activeSheet = null;
+            _activeSheetFuture = null;
+          });
+        }
+      });
   }
 }
 

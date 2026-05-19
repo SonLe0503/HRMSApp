@@ -22,6 +22,7 @@ class AttendanceRecord {
     this.shiftName,
     this.checkInTime,
     this.checkOutTime,
+    this.workingHours,
     this.status,
   });
 
@@ -31,6 +32,7 @@ class AttendanceRecord {
   final String? shiftName;
   final String? checkInTime;
   final String? checkOutTime;
+  final double? workingHours;
   final String? status;
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
@@ -41,6 +43,39 @@ class AttendanceRecord {
       shiftName: json['shiftName']?.toString(),
       checkInTime: json['checkInTime']?.toString(),
       checkOutTime: json['checkOutTime']?.toString(),
+      workingHours: double.tryParse(json['workingHours']?.toString() ?? ''),
+      status: json['status']?.toString(),
+    );
+  }
+}
+
+class ShiftAssignment {
+  const ShiftAssignment({
+    required this.assignmentId,
+    required this.assignmentDate,
+    this.shiftCode,
+    this.shiftName,
+    this.startTime,
+    this.endTime,
+    this.status,
+  });
+
+  final int assignmentId;
+  final String assignmentDate;
+  final String? shiftCode;
+  final String? shiftName;
+  final String? startTime;
+  final String? endTime;
+  final String? status;
+
+  factory ShiftAssignment.fromJson(Map<String, dynamic> json) {
+    return ShiftAssignment(
+      assignmentId: int.tryParse(json['assignmentId']?.toString() ?? '') ?? 0,
+      assignmentDate: json['assignmentDate']?.toString() ?? '',
+      shiftCode: json['shiftCode']?.toString(),
+      shiftName: json['shiftName']?.toString(),
+      startTime: json['startTime']?.toString(),
+      endTime: json['endTime']?.toString(),
       status: json['status']?.toString(),
     );
   }
